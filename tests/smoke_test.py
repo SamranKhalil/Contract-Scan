@@ -16,7 +16,14 @@ sys.path.insert(0, str(ROOT))
 
 from src.chunker import create_chunks, infer_clause_type, split_sentences  # noqa: E402
 from src.embedder import Embedder  # noqa: E402
-from src.parser import join_lines, parse_contract  # noqa: E402
+from src.parser import (  # noqa: E402
+    heading_number,
+    is_toc_entry,
+    join_lines,
+    looks_like_title,
+    parse_contract,
+    parse_text,
+)
 from src.vectordb import VectorDB  # noqa: E402
 
 PDF_PATH = ROOT / "test_contract_contractscan.pdf"
@@ -40,6 +47,50 @@ check("hyphenated line break rejoined", join_lines(["this Agree-", "ment"]) == "
 check("'Relationship' is not IP", infer_clause_type("Relationship of the Parties") != "Intellectual Property")
 check("'IP' still detected", infer_clause_type("Background IP") == "Intellectual Property")
 check("'Ltd.' does not split a sentence", len(split_sentences("NovaTech Ltd. is the Supplier. It agrees.")) == 2)
+
+# ---------------------------------------
+# Plain-text parser (CUAD style)
+# ---------------------------------------
+
+SAMPLE_TEXT = """TABLE OF CONTENTS
+ARTICLE I DEFINITIONS 1
+ARTICLE II PAYMENT 3
+ARTICLE III TERM 5
+- ii -
+Source: EXAMPLE CO, 10-K, 1/1/2020
+The parties agree as follows: ARTICLE I
+DEFINITIONS Section 1.01 Terms. "Services" means the services.
+Section 1.02 Interpretation. Headings are for convenience only.
+ARTICLE II
+PAYMENT Section 2.01 Fees. The Client shall pay within 30 days. 1. The first list item. 2. The second item.
+ARTICLE III
+TERM Section 3.01 Term. This Agreement lasts two years.
+"""
+
+text_clauses = parse_text(SAMPLE_TEXT)
+text_numbers = [c["clause_number"] for c in text_clauses if c["heading"] != "PREAMBLE"]
+
+check("TOC skipped and ARTICLE I-III found", text_numbers == ["1", "2", "3"], text_numbers)
+# The caps title line ("DEFINITIONS") stays as a short unnumbered intro piece
+article_one_subs = [s["number"] for s in text_clauses[-3]["sub_clauses"] if s["number"]]
+check("Section N.NN sub-clauses under ARTICLE", article_one_subs == ["1.01", "1.02"], article_one_subs)
+check("numbered list items are not headings", "2.01" in [s["number"] for s in text_clauses[-2]["sub_clauses"]])
+check("page markers and Source lines removed", "Source:" not in " ".join(c["content"] for c in text_clauses))
+check(
+    "sub-clause offsets point at the source text",
+    all(
+        SAMPLE_TEXT[s["start"] : s["end"]].split()[:3] == s["text"].split()[:3]
+        for c in text_clauses
+        for s in c["sub_clauses"]
+        if s["start"] is not None
+    ),
+)
+check("'ARTICLE ONE' is a heading", heading_number("ARTICLE ONE DEFINITIONS") == "1")
+check("bare 'ARTICLE 2' is not a TOC entry", not is_toc_entry("ARTICLE 2"))
+check("'Schedule shall ...' is not a heading", heading_number("Schedule shall constitute a firm order") is None)
+check("'Schedule A' is a heading", heading_number("Schedule A Fees") == "Schedule A")
+check("title line recognised", looks_like_title("Parties to this Joint Venture Contract"))
+check("definition line is not a title", not looks_like_title('"Affiliate" Means, In Relation To Party A'))
 
 # ---------------------------------------
 # Parser on the test contract

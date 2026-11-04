@@ -4,9 +4,11 @@ __pycache__/
 venv/
 .venv/
 
+# CUAD dataset (download separately; data/eval/labels.json is committed)
+data/CUAD/
+
 # Local vector databases
 chroma_db/
-data/chroma_db/
 
 # Local tooling
 .claude/

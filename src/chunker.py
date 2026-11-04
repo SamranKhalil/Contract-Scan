@@ -86,7 +86,7 @@ def extract_clause_number(heading):
     "1. Definitions" -> "1", "Clause 7 Term" -> "7", "PREAMBLE" -> None.
     """
 
-    match = re.match(r"^(?:clause\s+)?(\d+(?:\.\d+)*)", heading, re.IGNORECASE)
+    match = re.match(r"^(?:clause\s+|section\s+|article\s+)?(\d+(?:\.\d+)*)", heading, re.IGNORECASE)
 
     if match:
 
@@ -196,6 +196,8 @@ def create_chunks(clauses, doc_id, embedder):
     Chunk IDs are prefixed with doc_id so contracts never overwrite each other.
 
     `text` stays raw for citation; `embed_text` is what gets embedded.
+    `start` / `end` are offsets into the source text for plain-text input
+    (parse_text) and None for PDFs.
     """
 
     max_tokens = embedder.max_tokens - TOKEN_MARGIN
@@ -214,9 +216,21 @@ def create_chunks(clauses, doc_id, embedder):
 
         for sub_clause in clause["sub_clauses"]:
 
+            origin = sub_clause.get("origin")
+            cursor = 0
+
             for piece in split_long_text(sub_clause["text"], fits):
 
                 embed_text = build_embed_text(heading, piece)
+
+                # Map the piece back to offsets in the source text (plain text only)
+                index = sub_clause["text"].find(piece, cursor)
+                start = end = None
+
+                if origin and index >= 0:
+                    start = origin[index]
+                    end = origin[index + len(piece) - 1] + 1
+                    cursor = index + len(piece)
 
                 chunks.append(
                     {
@@ -227,6 +241,8 @@ def create_chunks(clauses, doc_id, embedder):
                         "heading": heading,
                         "clause_type": clause_type,
                         "page": sub_clause["page"],
+                        "start": start,
+                        "end": end,
                         "tokens": embedder.count_tokens(embed_text),
                         "text": piece,
                         "embed_text": embed_text,

@@ -1,0 +1,286 @@
+[
+  {
+    "id": "cap_on_liability",
+    "name": "Cap On Liability",
+    "cuad_category": "Cap On Liability",
+    "clause_types": ["Liability", "Indemnity"],
+    "why_risky": "A cap limits how much a party can recover for the other side's breach, however serious the loss. A cap set very low (for example one month's fees) or a short deadline to bring claims can leave the injured party carrying most of the loss. Caps that apply to only one party are a common imbalance.",
+    "balanced_version": "A mutual cap set at a meaningful level (commonly 12 months of fees paid or payable), with carve-outs so that death or personal injury, fraud, breach of confidentiality and IP indemnities are not capped.",
+    "red_flags": [
+      "total liability shall not exceed the fees paid in the preceding one (1) month",
+      "in no event shall the Supplier's aggregate liability exceed",
+      "any claim must be brought within three (3) months of the event giving rise to it",
+      "the Supplier shall not be liable for any indirect, consequential or special loss, or for loss of profits, revenue or data"
+    ],
+    "search_queries": [
+      "limitation of liability maximum aggregate amount",
+      "liability shall not exceed the fees paid",
+      "exclusion of indirect or consequential loss and loss of profits"
+    ]
+  },
+  {
+    "id": "uncapped_liability",
+    "name": "Uncapped Liability",
+    "cuad_category": "Uncapped Liability",
+    "clause_types": ["Liability", "Indemnity"],
+    "why_risky": "Uncapped liability means a party's exposure for a breach has no upper limit, so a single claim (for example an IP infringement or data breach) can exceed the whole value of the contract. It is often hidden as an exception to the main liability cap or inside an indemnity.",
+    "balanced_version": "Unlimited liability limited to the items the law will not allow to be capped (death or personal injury from negligence, fraud) and, by agreement, a small number of serious breaches, each mutual; everything else falls under the general cap.",
+    "red_flags": [
+      "nothing in this Agreement shall limit the Client's liability",
+      "the limitations in this clause shall not apply to the Client's obligations under clause",
+      "shall indemnify the Supplier in full against all losses, damages, costs and expenses",
+      "without limit"
+    ],
+    "search_queries": [
+      "liability is unlimited and not subject to any cap",
+      "the limitation of liability does not apply to",
+      "indemnify in full against all losses without limit"
+    ]
+  },
+  {
+    "id": "termination_for_convenience",
+    "name": "Termination For Convenience",
+    "cuad_category": "Termination For Convenience",
+    "clause_types": ["Termination"],
+    "why_risky": "A right to terminate without cause lets a party walk away simply by giving notice, so the other side cannot rely on the contract lasting its stated term. A short notice period or a right held by only one party makes planning, staffing and investment for the contract risky.",
+    "balanced_version": "Either both parties or neither can terminate for convenience; where allowed, the notice period is long enough to wind down (commonly 60 to 90 days) and the terminating party pays for work done and committed costs.",
+    "red_flags": [
+      "may terminate this Agreement at any time for any reason upon thirty (30) days' written notice",
+      "may terminate this Agreement for convenience",
+      "without cause and without liability",
+      "at its sole discretion terminate"
+    ],
+    "search_queries": [
+      "terminate this agreement for convenience without cause",
+      "may terminate at any time upon written notice for any reason",
+      "termination without liability by giving notice"
+    ]
+  },
+  {
+    "id": "non_compete",
+    "name": "Non-Compete",
+    "cuad_category": "Non-Compete",
+    "clause_types": ["Non-Compete"],
+    "why_risky": "A non-compete restricts a party from competing with the counterparty or operating in a market, region or technology area, during the contract and sometimes for years after it ends. A broad or long restriction can block a business's growth, and terms that are unreasonable in scope may also be unenforceable.",
+    "balanced_version": "A restriction limited to what protects a legitimate interest: a defined product or service line, a named territory and a short period (typically no more than 12 months after termination), applied only while it is needed.",
+    "red_flags": [
+      "shall not, directly or indirectly, engage in any business that competes with",
+      "anywhere in the world",
+      "for a period of five (5) years following termination",
+      "shall not develop, market or sell any product similar to"
+    ],
+    "search_queries": [
+      "shall not compete directly or indirectly with the business",
+      "restriction on engaging in a competing business in the territory",
+      "non-competition period after termination"
+    ]
+  },
+  {
+    "id": "ip_ownership_assignment",
+    "name": "IP Ownership Assignment",
+    "cuad_category": "Ip Ownership Assignment",
+    "clause_types": ["Intellectual Property"],
+    "why_risky": "This decides who owns the intellectual property created under the contract. If a customer pays for work but the supplier keeps ownership, or if a party's own background IP or improvements are assigned away, that party can lose control of assets it relies on or paid for.",
+    "balanced_version": "The paying party owns the deliverables created specifically for it; each party keeps its pre-existing (background) IP; and the other party receives a licence to whatever background IP is needed to use the deliverables.",
+    "red_flags": [
+      "shall vest in and remain the sole and exclusive property of the Supplier",
+      "hereby assigns to the Company all right, title and interest in",
+      "all improvements and modifications shall be owned by",
+      "including any intellectual property developed using the Client's data"
+    ],
+    "search_queries": [
+      "ownership of intellectual property rights in deliverables and work product",
+      "hereby assigns all right title and interest in intellectual property",
+      "intellectual property created under this agreement shall vest in"
+    ]
+  },
+  {
+    "id": "anti_assignment",
+    "name": "Anti-Assignment",
+    "cuad_category": "Anti-Assignment",
+    "clause_types": ["Assignment"],
+    "why_risky": "An anti-assignment clause requires consent or notice before a party can transfer the contract. A strict one-sided version can block a sale or reorganisation of the business, while a party that can assign freely may hand the contract to a counterparty the other side never agreed to deal with.",
+    "balanced_version": "Neither party may assign without the other's prior written consent, not to be unreasonably withheld, except to an affiliate or a buyer of the relevant business, with notice; the same rule applies to both parties.",
+    "red_flags": [
+      "may not assign this Agreement without the prior written consent of the Company, which may be withheld in its sole discretion",
+      "the Supplier may assign or subcontract this Agreement without the consent of the Client",
+      "any purported assignment in violation of this section shall be void"
+    ],
+    "search_queries": [
+      "may not assign or transfer this agreement without prior written consent",
+      "assignment of rights and obligations to a third party",
+      "subcontract or delegate obligations without consent"
+    ]
+  },
+  {
+    "id": "change_of_control",
+    "name": "Change Of Control",
+    "cuad_category": "Change Of Control",
+    "clause_types": ["Termination", "Assignment"],
+    "why_risky": "A change of control clause lets the counterparty terminate, or requires its consent, if a party is acquired, merges or sells most of its assets. It can reduce the value of a business in a sale, because important contracts may be lost just as ownership changes.",
+    "balanced_version": "Notice of a change of control rather than consent, with a termination right only if the acquirer is a direct competitor of the counterparty, exercisable within a short window after notice.",
+    "red_flags": [
+      "in the event of a change of control of the Licensee, the Licensor may terminate this Agreement immediately",
+      "merger, consolidation or sale of all or substantially all of its assets",
+      "shall be deemed an assignment requiring consent",
+      "acquisition of more than fifty percent (50%) of the voting shares"
+    ],
+    "search_queries": [
+      "change of control merger or acquisition of a party",
+      "terminate if a party is acquired or sells substantially all of its assets",
+      "transfer of control shall be deemed an assignment"
+    ]
+  },
+  {
+    "id": "exclusivity",
+    "name": "Exclusivity",
+    "cuad_category": "Exclusivity",
+    "clause_types": ["Services", "Non-Compete"],
+    "why_risky": "Exclusivity commits a party to deal only with the counterparty: to buy all of its requirements from it, or not to sell, license or work with anyone else. It removes the ability to switch to cheaper or better suppliers or partners and can lock a business in for the whole term.",
+    "balanced_version": "Exclusivity limited to a defined product and territory, for a fixed period, and conditional on the other side meeting minimum performance targets, with the exclusivity falling away if they are missed.",
+    "red_flags": [
+      "shall purchase all of its requirements exclusively from",
+      "the exclusive distributor for the Territory",
+      "shall not appoint any other distributor, agent or reseller",
+      "shall not enter into any similar agreement with any third party"
+    ],
+    "search_queries": [
+      "exclusive rights in the territory and appointment as sole distributor",
+      "shall not sell to or work with any third party",
+      "purchase all requirements exclusively from"
+    ]
+  },
+  {
+    "id": "audit_rights",
+    "name": "Audit Rights",
+    "cuad_category": "Audit Rights",
+    "clause_types": ["Audit", "Payment"],
+    "why_risky": "Audit rights let one party inspect the other's books, records or premises to check compliance. Unrestricted audits can be disruptive and costly, expose confidential information, and often shift the audit cost to the audited party if any discrepancy is found.",
+    "balanced_version": "Audits on reasonable written notice, during business hours, no more than once a year, by an independent auditor under confidentiality, at the auditing party's cost unless a material underpayment (for example over 5%) is found.",
+    "red_flags": [
+      "shall have the right at any time to audit the books and records",
+      "access to the premises, systems and personnel",
+      "the cost of the audit shall be borne by the Licensee",
+      "shall keep complete and accurate records for a period of seven (7) years"
+    ],
+    "search_queries": [
+      "right to audit books and records to verify compliance",
+      "inspection of accounts records and premises",
+      "who bears the cost of an audit and discrepancies"
+    ]
+  },
+  {
+    "id": "insurance",
+    "name": "Insurance",
+    "cuad_category": "Insurance",
+    "clause_types": ["Insurance"],
+    "why_risky": "An insurance clause requires a party to hold and pay for specific cover, often naming the counterparty as an additional insured. High required limits add cost, and failing to keep the cover in place is a breach; if the clause is missing, the other side may have no insurance behind its obligations.",
+    "balanced_version": "Each party keeps insurance appropriate to its obligations (for example professional indemnity and public liability) at limits proportionate to the contract value, with evidence available on request.",
+    "red_flags": [
+      "shall maintain, at its own cost, insurance with limits of not less than",
+      "name the Company as an additional insured",
+      "shall provide certificates of insurance",
+      "thirty (30) days' prior written notice of cancellation"
+    ],
+    "search_queries": [
+      "maintain insurance coverage with minimum limits",
+      "named as additional insured on the policy",
+      "certificate of insurance and policy requirements"
+    ]
+  },
+  {
+    "id": "renewal_term",
+    "name": "Renewal Term",
+    "cuad_category": "Renewal Term",
+    "clause_types": ["Term"],
+    "why_risky": "A renewal clause extends the contract after its initial term, often automatically unless one party gives notice within a short window. Missing that window can lock a party into another full term, sometimes at higher prices.",
+    "balanced_version": "Renewal by mutual written agreement, or automatic renewal for short periods (for example 12 months) with a reminder and a reasonable notice window to opt out, and no price increase without agreement.",
+    "red_flags": [
+      "shall automatically renew for successive periods",
+      "unless either party gives written notice of non-renewal at least ninety (90) days",
+      "renew on the same terms and conditions",
+      "may extend the term at its sole option"
+    ],
+    "search_queries": [
+      "automatic renewal for successive terms",
+      "notice of non-renewal before the end of the term",
+      "extension of the initial term"
+    ]
+  },
+  {
+    "id": "liquidated_damages",
+    "name": "Liquidated Damages",
+    "cuad_category": "Liquidated Damages",
+    "clause_types": ["Liability", "Termination", "Payment"],
+    "why_risky": "Liquidated damages fix the amount payable for a breach, such as a delay, or as a fee for terminating early, whether or not the real loss is that large. A high fixed sum can be a heavy penalty, and courts may refuse to enforce amounts that are not a genuine estimate of loss.",
+    "balanced_version": "A fixed sum that is a genuine pre-estimate of loss, capped (for example at 10% of the contract value), stated to be the sole remedy for that breach, and applied to both parties where relevant.",
+    "red_flags": [
+      "shall pay as liquidated damages",
+      "a termination fee equal to",
+      "per day of delay",
+      "not a penalty but a genuine pre-estimate of loss"
+    ],
+    "search_queries": [
+      "liquidated damages payable for breach or delay",
+      "termination fee payable on early termination",
+      "fixed amount per day of delay"
+    ]
+  },
+  {
+    "id": "no_solicit_employees",
+    "name": "No-Solicit Of Employees",
+    "cuad_category": "No-Solicit Of Employees",
+    "clause_types": ["Non-Solicitation"],
+    "why_risky": "A no-solicit clause stops a party from approaching or hiring the counterparty's employees or contractors, during and after the contract. Broad versions also ban hiring people who apply on their own or through job adverts, and can carry a fee for each hire.",
+    "balanced_version": "A mutual restriction on actively soliciting staff who worked on the contract, for no more than 12 months after it ends, with an exception for people who respond to general job adverts.",
+    "red_flags": [
+      "shall not solicit, employ or engage any employee",
+      "directly or indirectly induce any employee to leave",
+      "for a period of two (2) years after termination",
+      "a fee equal to the employee's annual salary"
+    ],
+    "search_queries": [
+      "shall not solicit or hire employees of the other party",
+      "non-solicitation of employees and contractors",
+      "induce any employee to leave employment"
+    ]
+  },
+  {
+    "id": "irrevocable_perpetual_license",
+    "name": "Irrevocable Or Perpetual License",
+    "cuad_category": "Irrevocable Or Perpetual License",
+    "clause_types": ["Intellectual Property"],
+    "why_risky": "A perpetual or irrevocable licence lets the licensee keep using the IP forever and prevents the licensor from taking it back, even after the contract ends or is breached. Granting one over a party's data, feedback or core technology can give away long-term value for little in return.",
+    "balanced_version": "Licences that last for the term of the contract and end on termination, with any perpetual licence limited to specific deliverables that have been paid for and to the licensee's internal use.",
+    "red_flags": [
+      "a perpetual, irrevocable, worldwide, royalty-free licence",
+      "to use, reproduce, modify and distribute any data, feedback or suggestions",
+      "shall survive termination of this Agreement",
+      "transferable and sublicensable"
+    ],
+    "search_queries": [
+      "perpetual irrevocable worldwide royalty-free licence",
+      "licence that survives termination of the agreement",
+      "licence to use data feedback or suggestions for any purpose"
+    ]
+  },
+  {
+    "id": "governing_law",
+    "name": "Governing Law",
+    "cuad_category": "Governing Law",
+    "clause_types": ["Governing Law", "Dispute Resolution"],
+    "why_risky": "Governing law decides which country's or state's law interprets the contract, and it often comes with a choice of courts or arbitration. A foreign law or forum makes disputes more expensive and less predictable for the party that is unfamiliar with it.",
+    "balanced_version": "The law and courts of the party's own jurisdiction, or a neutral, well-known jurisdiction agreed by both, with a clear dispute process (negotiation, then mediation or arbitration) before going to court.",
+    "red_flags": [
+      "governed by and construed in accordance with the laws of",
+      "submit to the exclusive jurisdiction of the courts of",
+      "finally resolved by arbitration",
+      "waives any objection to venue"
+    ],
+    "search_queries": [
+      "governed by and construed in accordance with the laws of",
+      "exclusive jurisdiction of the courts",
+      "dispute resolution by arbitration"
+    ]
+  }
+]

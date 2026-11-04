@@ -6,6 +6,7 @@ Run from the project root:
 """
 
 import hashlib
+import json
 import re
 import sys
 import tempfile
@@ -25,8 +26,11 @@ from src.parser import (  # noqa: E402
     parse_text,
 )
 from src.vectordb import VectorDB  # noqa: E402
+from src.knowledge_base import load_kb  # noqa: E402
+from scripts.load_kb import search_category  # noqa: E402
 
 PDF_PATH = ROOT / "test_contract_contractscan.pdf"
+LABELS_PATH = ROOT / "data" / "eval" / "labels.json"
 
 failures = []
 
@@ -159,6 +163,26 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
 
     vectordb.delete_document(collection, "otherdoc")
     check("delete_document removes only that doc", collection.count() == len(chunks))
+
+    # ---------------------------------------
+    # Risk knowledge base
+    # ---------------------------------------
+
+    categories = load_kb()
+    labelled = {label["category"] for label in json.loads(LABELS_PATH.read_text(encoding="utf-8"))}
+    by_id = {c.id: c for c in categories}
+
+    check("risk KB loads and validates", len(categories) == 15)
+    check("risk KB covers exactly the labelled CUAD categories", {c.cuad_category for c in categories} == labelled)
+    check("every category has 2+ search queries", all(len(c.search_queries) >= 2 for c in categories))
+
+    for category_id, clause in [("cap_on_liability", "6"), ("ip_ownership_assignment", "4")]:
+        top = search_category(by_id[category_id], collection, doc_id, embedder, vectordb)[0]
+        check(
+            f"{category_id} queries find clause {clause}",
+            top["metadata"]["clause_number"] == clause,
+            top["metadata"]["heading"],
+        )
 
     # Release Chroma's file handles before the temp folder is removed (Windows)
     del collection, vectordb

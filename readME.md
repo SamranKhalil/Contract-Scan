@@ -53,11 +53,33 @@ Results:
 
 About half of the 12 flagged contracts have no numbered clauses at all (a joint filing agreement, a power of attorney, short letters), so a split by sentence is the right result for them.
 
+## Risk knowledge base
+
+`data/risk_kb.json` defines the risks every contract is checked for: the same 15 categories as `data/eval/labels.json`, so each can be scored against CUAD. Each entry has:
+
+| Field | Used for |
+|---|---|
+| `search_queries` | Retrieving candidate clauses from the contract |
+| `why_risky`, `balanced_version`, `red_flags` | The LLM prompt that judges a clause and suggests fairer wording |
+| `clause_types` | Matching the chunker's clause labels |
+| `cuad_category` | Linking to CUAD labels for evaluation |
+
+`src/knowledge_base.py` validates the file with Pydantic (`load_kb()`), and `scripts/load_kb.py` embeds it into a `risk_kb` Chroma collection:
+
+```
+python scripts/load_kb.py
+python scripts/load_kb.py --preview test_contract_contractscan.pdf
+```
+
+Categories: Cap On Liability, Uncapped Liability, Termination For Convenience, Non-Compete, IP Ownership Assignment, Anti-Assignment, Change Of Control, Exclusivity, Audit Rights, Insurance, Renewal Term, Liquidated Damages, No-Solicit Of Employees, Irrevocable Or Perpetual License, Governing Law.
+
+The descriptions are general commercial-contract guidance for the app to reason with, not legal advice.
+
 ## Roadmap
 
 - [x] Parsing, chunking, embedding, vector search
 - [x] Test on CUAD (text and PDF); build a labelled test set
-- [ ] Risk knowledge base (15–20 categories)
+- [x] Risk knowledge base (15 CUAD categories)
 - [ ] Per-category retrieval + cross-encoder reranking
 - [ ] LLM analysis with JSON schema, Pydantic validation and quote checking
 - [ ] Evaluation: retrieval hit rate, citation validity

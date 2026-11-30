@@ -1,0 +1,38 @@
+{
+ "dense": {
+  "default": 0.49,
+  "Anti-Assignment": 0.56,
+  "Audit Rights": 0.4,
+  "Cap On Liability": 0.58,
+  "Change Of Control": 0.51,
+  "Exclusivity": 0.48,
+  "Governing Law": 0.44,
+  "Insurance": 0.43,
+  "Ip Ownership Assignment": 0.56,
+  "Irrevocable Or Perpetual License": 0.58,
+  "Liquidated Damages": 0.59,
+  "No-Solicit Of Employees": 0.53,
+  "Non-Compete": 0.55,
+  "Renewal Term": 0.52,
+  "Termination For Convenience": 0.58,
+  "Uncapped Liability": 0.59
+ },
+ "rerank": {
+  "default": 0.96,
+  "Anti-Assignment": 0.64,
+  "Audit Rights": 0.01,
+  "Cap On Liability": 0.04,
+  "Change Of Control": 0.53,
+  "Exclusivity": 0.93,
+  "Governing Law": 0.01,
+  "Insurance": 0.01,
+  "Ip Ownership Assignment": 0.3,
+  "Irrevocable Or Perpetual License": 0.91,
+  "Liquidated Damages": 0.4,
+  "No-Solicit Of Employees": 0.97,
+  "Non-Compete": 0.79,
+  "Renewal Term": 0.76,
+  "Termination For Convenience": 0.88,
+  "Uncapped Liability": 0.99
+ }
+}

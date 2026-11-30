@@ -1,6 +1,6 @@
 # ContractScan
 
-Upload a contract PDF, split it into clauses, embed them and search them. The end goal is flagging risky clauses with an LLM that cites the exact contract text.
+Upload a contract PDF and ContractScan finds the clauses that fall under 15 common risk categories (liability caps, non-competes, IP assignment...), or reports that a category is absent. The next step is an LLM that judges whether each found clause is actually one-sided and cites the exact contract text.
 
 ## How to run
 
@@ -75,12 +75,53 @@ Categories: Cap On Liability, Uncapped Liability, Termination For Convenience, N
 
 The descriptions are general commercial-contract guidance for the app to reason with, not legal advice.
 
+## Risk retrieval
+
+`src/retriever.py` checks one contract against every category in the knowledge base:
+
+1. **Dense search:** each of the category's `search_queries` is run against the contract's chunks, and the 20 best chunks (by their best score over the queries) become candidates.
+2. **Rerank:** a cross-encoder (`cross-encoder/ms-marco-MiniLM-L-6-v2`) reads each (query, chunk) pair together and rescores it from 0 to 1. This is more accurate than comparing two separate embeddings, but too slow to run over a whole contract, so it only sees the 20 candidates.
+3. **Present or absent:** the category is flagged when the top score clears that category's threshold, and the best 2 clauses are kept as evidence.
+
+The Streamlit app shows this as a "Risk scan" for every uploaded contract.
+
+`scripts/eval_retrieval.py` measures it on the 102 CUAD test contracts, using CUAD's text because only the text has offsets that line up with the labelled spans. A chunk counts as correct if it overlaps a lawyer-labelled span. Contracts are split 50/50 by a hash of their title: thresholds are tuned on one half and reported on the other.
+
+```
+python scripts/eval_retrieval.py                 # full run (indexing is cached after the first run)
+python scripts/eval_retrieval.py --from-results  # re-tune thresholds from the saved scores
+```
+
+Ranking, over the 479 (contract, category) pairs where the category is present:
+
+| | Hit@1 | Hit@3 | MRR |
+|---|---|---|---|
+| Dense search | 53.7% | 73.7% | 0.658 |
+| Dense + rerank | **69.9%** | **85.8%** | **0.785** |
+
+Present / absent detection on the held-out half (53 contracts × 15 categories):
+
+| | Thresholds | Precision | Recall | F1 |
+|---|---|---|---|---|
+| Dense search | one global | 54.2% | 82.8% | 65.5% |
+| Dense search | per category | 67.5% | 71.6% | 69.5% |
+| Dense + rerank | one global | 68.9% | 53.4% | 60.2% |
+| Dense + rerank | per category | 66.4% | 78.4% | **71.9%** |
+
+What the numbers show:
+
+- Reranking puts the right clause first in 16 more cases out of 100.
+- With a single threshold, reranking makes detection *worse*. Cross-encoder scores cluster near 0 or 1, and how high a category scores depends on the category: contracts without an audit clause score below 0.01 for Audit Rights, while Exclusivity scores above 0.9 in many contracts that have no exclusivity clause. So every category gets its own threshold, saved in `data/eval/threshold.json`.
+- Thresholds are tuned on Youden's J (true positive rate minus false positive rate), not F1. Many categories are present in most contracts (Governing Law in 83 of 102), so tuning on F1 rewards flagging everything; tuning on J doesn't.
+- Weakest categories: Exclusivity (Hit@3 55%, F1 35%), Change Of Control and Uncapped Liability. Strongest: Governing Law, Anti-Assignment and Insurance (F1 86–94%).
+- The per-category thresholds are tuned on about 49 contracts each, so treat them as rough; the test-half numbers above show how well they transfer.
+
 ## Roadmap
 
 - [x] Parsing, chunking, embedding, vector search
 - [x] Test on CUAD (text and PDF); build a labelled test set
 - [x] Risk knowledge base (15 CUAD categories)
-- [ ] Per-category retrieval + cross-encoder reranking
+- [x] Per-category retrieval + cross-encoder reranking, evaluated on CUAD
 - [ ] LLM analysis with JSON schema, Pydantic validation and quote checking
 - [ ] Evaluation: retrieval hit rate, citation validity
 - [ ] FastAPI + Docker + deployment

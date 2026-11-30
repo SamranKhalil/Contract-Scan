@@ -51,6 +51,9 @@ class VectorDB:
                     "clause_type": chunk["clause_type"],
                     "page": chunk["page"],
                     "tokens": chunk["tokens"],
+                    # Offsets into the source text (plain-text input only); -1 for PDFs
+                    "start": -1 if chunk.get("start") is None else chunk["start"],
+                    "end": -1 if chunk.get("end") is None else chunk["end"],
                 }
             )
 

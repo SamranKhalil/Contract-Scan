@@ -27,7 +27,7 @@ from src.parser import (  # noqa: E402
 )
 from src.vectordb import VectorDB  # noqa: E402
 from src.knowledge_base import load_kb  # noqa: E402
-from scripts.load_kb import search_category  # noqa: E402
+from src.retriever import Reranker, Retriever  # noqa: E402
 
 PDF_PATH = ROOT / "test_contract_contractscan.pdf"
 LABELS_PATH = ROOT / "data" / "eval" / "labels.json"
@@ -176,13 +176,34 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     check("risk KB covers exactly the labelled CUAD categories", {c.cuad_category for c in categories} == labelled)
     check("every category has 2+ search queries", all(len(c.search_queries) >= 2 for c in categories))
 
-    for category_id, clause in [("cap_on_liability", "6"), ("ip_ownership_assignment", "4")]:
-        top = search_category(by_id[category_id], collection, doc_id, embedder, vectordb)[0]
+    # ---------------------------------------
+    # Retrieval with reranking
+    # ---------------------------------------
+
+    retriever = Retriever(embedder, vectordb, reranker=Reranker())
+
+    expected_clauses = [
+        ("cap_on_liability", "6"),
+        ("ip_ownership_assignment", "4"),
+        ("governing_law", "10"),
+        ("irrevocable_perpetual_license", "4"),
+    ]
+
+    for category_id, clause in expected_clauses:
+        result = retriever.retrieve(by_id[category_id], collection, doc_id)
+        top = result.clauses[0]["metadata"]
         check(
-            f"{category_id} queries find clause {clause}",
-            top["metadata"]["clause_number"] == clause,
-            top["metadata"]["heading"],
+            f"{category_id}: present, top clause {clause}",
+            result.present and top["clause_number"] == clause,
+            (result.present, top["sub_clause_number"], round(result.top_score, 2)),
         )
+
+    # The test contract has no audit, insurance or non-compete clause
+    for category_id in ["audit_rights", "insurance", "non_compete"]:
+        result = retriever.retrieve(by_id[category_id], collection, doc_id)
+        check(f"{category_id}: not present", not result.present, round(result.top_score, 2))
+
+    check("at most `keep` clauses returned", all(len(r.clauses) <= 2 for r in retriever.scan(categories, collection, doc_id)))
 
     # Release Chroma's file handles before the temp folder is removed (Windows)
     del collection, vectordb

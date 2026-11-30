@@ -19,6 +19,7 @@ from src.chunker import create_chunks  # noqa: E402
 from src.embedder import Embedder  # noqa: E402
 from src.knowledge_base import kb_text, load_kb  # noqa: E402
 from src.parser import parse_contract  # noqa: E402
+from src.retriever import Reranker, Retriever  # noqa: E402
 from src.vectordb import VectorDB  # noqa: E402
 
 KB_COLLECTION = "risk_kb"
@@ -56,38 +57,37 @@ def index_contract(pdf_path, embedder, vectordb):
     return collection, doc_id
 
 
-def search_category(category, collection, doc_id, embedder, vectordb, top_k=3):
-    """
-    Runs every search query of a category and keeps each chunk's best score.
-    """
+def describe(result):
 
-    best = {}
+    if not result.clauses:
+        return "-"
 
-    for query in category.search_queries:
+    metadata = result.clauses[0]["metadata"]
+    clause = metadata["sub_clause_number"] or metadata["clause_number"] or "-"
+    flag = "present" if result.present else "absent"
 
-        results = vectordb.search(collection, embedder.embed_query(query), top_k=top_k, doc_id=doc_id)
-
-        for result in results:
-            if result["id"] not in best or result["score"] > best[result["id"]]["score"]:
-                best[result["id"]] = result
-
-    return sorted(best.values(), key=lambda r: r["score"], reverse=True)[:top_k]
+    return f"{clause:<6} {result.top_score:.2f} {flag:<8}"
 
 
 def preview(categories, pdf_path, embedder, vectordb):
+    """
+    Shows, per category, the top clause from dense search and after reranking.
+    """
 
     collection, doc_id = index_contract(pdf_path, embedder, vectordb)
 
+    dense = Retriever(embedder, vectordb)
+    reranked = Retriever(embedder, vectordb, reranker=Reranker())
+
     print(f"\nTop clause per risk category in {Path(pdf_path).name}:\n")
-    print(f"{'category':<34} {'score':>5}  {'clause':<8} heading")
+    print(f"{'category':<34} {'dense':<22} reranked")
 
     for category in categories:
 
-        top = search_category(category, collection, doc_id, embedder, vectordb)[0]
-        metadata = top["metadata"]
-        clause = metadata["sub_clause_number"] or metadata["clause_number"] or "-"
-
-        print(f"{category.name:<34} {top['score']:>5.2f}  {clause:<8} {metadata['heading'][:45]}")
+        print(
+            f"{category.name:<34} {describe(dense.retrieve(category, collection, doc_id)):<22} "
+            f"{describe(reranked.retrieve(category, collection, doc_id))}"
+        )
 
 
 def main():

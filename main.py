@@ -4,7 +4,9 @@ import streamlit as st
 
 from src.chunker import create_chunks
 from src.embedder import Embedder
+from src.knowledge_base import load_kb
 from src.parser import parse_contract
+from src.retriever import Reranker, Retriever
 from src.vectordb import VectorDB
 
 COLLECTION_NAME = "contracts"
@@ -19,6 +21,11 @@ def load_embedder():
 @st.cache_resource
 def load_vectordb():
     return VectorDB()
+
+
+@st.cache_resource
+def load_retriever():
+    return Retriever(load_embedder(), load_vectordb(), reranker=Reranker())
 
 
 st.title("Contract Scan PDF Parser")
@@ -53,6 +60,38 @@ if uploaded_file:
         with st.spinner("Embedding chunks..."):
             embeddings = embedder.embed_texts([chunk["embed_text"] for chunk in chunks])
             vectordb.add_chunks(collection, chunks, embeddings)
+
+    # Check the contract against every risk category in the knowledge base
+    st.header("Risk scan")
+
+    with st.spinner("Checking risk categories..."):
+        risk_results = load_retriever().scan(load_kb(), collection, doc_id)
+
+    found = sorted((r for r in risk_results if r.present), key=lambda r: -r.top_score)
+    not_found = [r.name for r in risk_results if not r.present]
+
+    st.write(f"**{len(found)} of {len(risk_results)}** risk categories found in this contract.")
+
+    for result in found:
+        # The best clause is the evidence; the runner-up only if it also clears the bar
+        clauses = [c for c in result.clauses if c is result.clauses[0] or c["score"] >= result.top_score * 0.9]
+        locations = ", ".join(
+            f"clause {c['metadata']['sub_clause_number'] or c['metadata']['clause_number'] or '-'} "
+            f"(p. {c['metadata']['page']})"
+            for c in clauses
+        )
+
+        with st.expander(f"{result.name}: {locations}"):
+            for clause in clauses:
+                metadata = clause["metadata"]
+                number = metadata["sub_clause_number"] or metadata["clause_number"] or "-"
+
+                st.markdown(f"**{metadata['heading']}** · clause {number} · page {metadata['page']}")
+                st.write(clause["text"])
+
+    # A missing clause can itself be a risk (no liability cap means unlimited liability)
+    if not_found:
+        st.caption("Not found in this contract: " + ", ".join(not_found))
 
     # Query
     st.header("Search this contract")

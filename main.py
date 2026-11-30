@@ -1,5 +1,7 @@
 import hashlib
+import re
 from html import escape
+from pathlib import Path
 
 import streamlit as st
 
@@ -9,84 +11,37 @@ from src.embedder import Embedder
 from src.knowledge_base import load_kb
 from src.llm import GroqLLM, LLMError
 from src.parser import parse_contract
-from src.retriever import Reranker, Retriever
+from src.retriever import Reranker, Retriever, chunk_text
 from src.vectordb import VectorDB
+
+ROOT = Path(__file__).resolve().parent
+SAMPLE_PDF = ROOT / "test_contract_contractscan.pdf"
+CSS = (ROOT / "assets" / "style.css").read_text(encoding="utf-8")
 
 COLLECTION_NAME = "contracts"
 
 RISK_LABELS = {"high": "High risk", "medium": "Medium risk", "low": "Low risk"}
 
-# Cards for the analysed risks. Colours are translucent so they read on both
-# Streamlit's light and dark themes; text inherits the theme's colour.
-CARD_CSS = """
-<style>
-.risk-card {
-    border: 1px solid rgba(128, 128, 128, 0.25);
-    border-left: 4px solid var(--risk);
-    border-radius: 8px;
-    margin: 0 0 12px;
-    background: rgba(128, 128, 128, 0.04);
-}
-.risk-card.high { --risk: #d92d20; --risk-soft: rgba(217, 45, 32, 0.12); }
-.risk-card.medium { --risk: #b54708; --risk-soft: rgba(220, 104, 3, 0.14); }
-.risk-card.low { --risk: #067647; --risk-soft: rgba(7, 148, 85, 0.12); }
-.risk-card > summary {
-    list-style: none;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 16px;
-}
-.risk-card > summary::-webkit-details-marker { display: none; }
-.risk-card > summary::after {
-    content: "";
-    margin-left: 4px;
-    width: 8px;
-    height: 8px;
-    border-right: 2px solid currentColor;
-    border-bottom: 2px solid currentColor;
-    opacity: 0.5;
-    transform: rotate(45deg);
-    transition: transform 0.15s;
-}
-.risk-card[open] > summary::after { transform: rotate(225deg); }
-.risk-level {
-    flex: none;
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: #fff;
-    background: var(--risk);
-    border-radius: 999px;
-    padding: 3px 10px;
-    min-width: 84px;
-    text-align: center;
-}
-.risk-name { font-weight: 600; }
-.risk-where { margin-left: auto; font-size: 0.85rem; opacity: 0.65; white-space: nowrap; }
-.risk-body { padding: 0 16px 16px; line-height: 1.55; }
-.risk-quote {
-    margin: 0 0 12px;
-    padding: 8px 12px;
-    border-left: 3px solid var(--risk);
-    background: var(--risk-soft);
-    border-radius: 0 6px 6px 0;
-    font-style: italic;
-}
-.risk-meta { font-size: 0.85rem; opacity: 0.65; margin: 8px 0 0; }
-.risk-label { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.65; margin: 16px 0 4px; }
-.risk-rewrite { padding: 10px 12px; border-radius: 6px; background: rgba(128, 128, 128, 0.08); }
-.risk-clause { margin-top: 12px; font-size: 0.85rem; }
-.risk-clause > summary { cursor: pointer; opacity: 0.65; }
-.risk-clause p { opacity: 0.8; margin: 6px 0 0; }
-@media (max-width: 640px) {
-    .risk-card > summary { flex-wrap: wrap; }
-    .risk-where { margin-left: 0; width: 100%; }
-}
-</style>
-"""
+EXAMPLE_QUESTIONS = [
+    "How can the agreement be terminated?",
+    "When are payments due?",
+    "What happens to confidential information?",
+    "Who owns the work produced?",
+    "Which law governs the contract?",
+]
 
+# Reranker relevance (0-1) needed to show a search result as a match
+STRONG_MATCH = 0.5
+RELATED_MATCH = 0.1
+
+# Words too common to highlight in search results
+STOPWORDS = {"what", "when", "which", "who", "whom", "does", "will", "with", "from", "that", "this", "there", "their",
+             "they", "have", "about", "into", "under", "agreement", "contract", "happens", "the", "and", "can", "are"}
+
+
+# ---------------------------------------
+# Models and per-contract work, cached
+# ---------------------------------------
 
 # Loaded once per server process instead of on every rerun
 @st.cache_resource
@@ -109,31 +64,53 @@ def load_llm():
     return GroqLLM()
 
 
+@st.cache_data(show_spinner=False)
+def read_contract(doc_id, pdf_bytes):
+    """
+    Parses, chunks and indexes a contract (indexing is skipped if already stored).
+    """
+
+    clauses = parse_contract(pdf_bytes)
+
+    if clauses:
+        chunks = create_chunks(clauses, doc_id, load_embedder())
+        collection = load_vectordb().get_collection(COLLECTION_NAME)
+
+        if not load_vectordb().has_document(collection, doc_id):
+            load_vectordb().add_chunks(collection, chunks, load_embedder().embed_texts([c["embed_text"] for c in chunks]))
+
+    return clauses
+
+
 # One LLM request per contract, not one per rerun
 @st.cache_data(show_spinner=False)
 def load_parties(doc_id, preamble):
     return [(p.name, p.role) for p in find_parties(load_llm(), preamble)]
 
 
-def clause_location(clause):
-    metadata = clause["metadata"]
+@st.cache_data(show_spinner=False)
+def search(doc_id, query, top_k=3):
+    """
+    Dense search for candidates, then the cross-encoder reranks them.
+    """
+
+    collection = load_vectordb().get_collection(COLLECTION_NAME)
+    candidates = load_vectordb().search(collection, load_embedder().embed_query(query), top_k=10, doc_id=doc_id)
+    scores = load_retriever().reranker.score([(query, chunk_text(c)) for c in candidates])
+
+    for candidate, score in zip(candidates, scores):
+        candidate["relevance"] = score
+
+    return sorted(candidates, key=lambda c: -c["relevance"])[:top_k]
+
+
+# ---------------------------------------
+# HTML pieces
+# ---------------------------------------
+
+def location(metadata):
     number = metadata["sub_clause_number"] or metadata["clause_number"] or "-"
-    return f"clause {number} (p. {metadata['page']})"
-
-
-def show_locations(found):
-    """
-    Where each found risk is, before (or without) the LLM analysis.
-    """
-
-    for result in found:
-        # The best clause is the evidence; the runner-up only if it also clears the bar
-        clauses = [c for c in result.clauses if c is result.clauses[0] or c["score"] >= result.top_score * 0.9]
-
-        with st.expander(f"{result.name}: {', '.join(clause_location(c) for c in clauses)}"):
-            for clause in clauses:
-                st.markdown(f"**{clause['metadata']['heading']}** · {clause_location(clause)}")
-                st.write(clause["text"])
+    return f"Clause {escape(number)} · p. {metadata['page']}"
 
 
 def risk_card(f):
@@ -142,27 +119,27 @@ def risk_card(f):
     """
 
     if f.quote:
-        quote = f'<p class="risk-quote">“{escape(f.quote)}”</p>'
+        quote = f'<p class="cs-quote">“{escape(f.quote)}”</p>'
     else:
-        quote = '<p class="risk-meta">The quote could not be matched to the clause, so it is not shown.</p>'
+        quote = '<p class="cs-meta">The quote could not be matched to the clause, so it is not shown.</p>'
 
     rewrite = ""
     if f.suggested_rewrite:
-        rewrite = f'<p class="risk-label">Fairer wording</p><p class="risk-rewrite">{escape(f.suggested_rewrite)}</p>'
+        rewrite = f'<p class="cs-label">Fairer wording</p><p class="cs-rewrite">{escape(f.suggested_rewrite)}</p>'
 
     return f"""
-<details class="risk-card {f.risk_level}">
+<details class="cs-card {f.risk_level}">
   <summary>
-    <span class="risk-level">{RISK_LABELS[f.risk_level]}</span>
-    <span class="risk-name">{escape(f.name)}</span>
-    <span class="risk-where">Clause {escape(f.clause_number)} · p. {f.page}</span>
+    <span class="cs-pill">{RISK_LABELS[f.risk_level]}</span>
+    <span class="cs-title">{escape(f.name)}</span>
+    <span class="cs-where">Clause {escape(f.clause_number)} · p. {f.page}</span>
   </summary>
-  <div class="risk-body">
+  <div class="cs-body">
     {quote}
     <p>{escape(f.explanation)}</p>
-    <p class="risk-meta">Favours: {escape(f.favours)}</p>
+    <p class="cs-meta">Favours: {escape(f.favours)}</p>
     {rewrite}
-    <details class="risk-clause">
+    <details class="cs-clause">
       <summary>Full clause ({escape(f.heading)})</summary>
       <p>{escape(f.clause_text)}</p>
     </details>
@@ -170,75 +147,169 @@ def risk_card(f):
 </details>"""
 
 
-def show_findings(findings):
+def location_card(result):
+    """
+    Where a found risk is, before (or without) the AI analysis.
+    """
 
-    st.html(CARD_CSS + "".join(risk_card(f) for f in findings))
+    clause = result.clauses[0]
+
+    return f"""
+<details class="cs-card">
+  <summary>
+    <span class="cs-title">{escape(result.name)}</span>
+    <span class="cs-where">{location(clause['metadata'])}</span>
+  </summary>
+  <div class="cs-body">
+    <p class="cs-label">{escape(clause['metadata']['heading'])}</p>
+    <p>{escape(clause['text'])}</p>
+  </div>
+</details>"""
 
 
-st.title("Contract Scan PDF Parser")
-uploaded_file = st.file_uploader("Upload pdf legal document", type=["pdf"])
+def absent_block(names):
 
-if uploaded_file:
-    # getvalue() rather than read(): read() returns b"" on a Streamlit rerun
-    pdf_bytes = uploaded_file.getvalue()
+    chips = "".join(f'<span class="cs-chip">{escape(n)}</span>' for n in names)
 
-    # Same file -> same doc_id, so chunk IDs never collide across contracts
-    doc_id = hashlib.sha256(pdf_bytes).hexdigest()[:16]
+    return (
+        '<div class="cs-absent"><p class="cs-label">Not found in this contract</p>'
+        '<span class="cs-meta">A missing clause can be a risk too: no liability cap, for example, means liability is unlimited.</span>'
+        f'<div class="cs-chips">{chips}</div></div>'
+    )
 
-    embedder = load_embedder()
-    vectordb = load_vectordb()
-    collection = vectordb.get_collection(COLLECTION_NAME)
 
-    # parsing the pdf
-    clauses = parse_contract(pdf_bytes)
+def highlight(text, query):
+    """
+    Escapes the text and marks words from the query (and their endings).
+    """
 
-    if not clauses:
-        st.error("No text found in this PDF. Scanned PDFs are not supported yet.")
-        st.stop()
+    words = {w.lower() for w in re.findall(r"[A-Za-z]{4,}", query)} - STOPWORDS
+    text = escape(text)
 
-    # chunking the pdf
-    chunks = create_chunks(clauses, doc_id, embedder)
-    st.success(f"Extracted {len(clauses)} clauses and {len(chunks)} chunks")
+    if not words:
+        return text
 
-    # adding chunks in the db for future referencing
-    if vectordb.has_document(collection, doc_id):
-        st.info("This contract is already indexed; skipping embedding.")
-    else:
-        with st.spinner("Embedding chunks..."):
-            embeddings = embedder.embed_texts([chunk["embed_text"] for chunk in chunks])
-            vectordb.add_chunks(collection, chunks, embeddings)
+    # Match on the stem so "terminated" also marks "termination"
+    stems = sorted({w[:max(4, len(w) - 3)] for w in words}, key=len, reverse=True)
+    pattern = re.compile(r"\b(?:" + "|".join(re.escape(s) for s in stems) + r")\w*", re.IGNORECASE)
 
-    # Check the contract against every risk category in the knowledge base
-    st.header("Risk scan")
+    return pattern.sub(lambda m: f"<mark>{m.group(0)}</mark>", text)
 
-    # Every click reruns this script, so the scan is kept per contract for the session
-    scan_key = f"scan_{doc_id}"
 
-    if scan_key not in st.session_state:
-        with st.spinner("Checking risk categories..."):
-            st.session_state[scan_key] = load_retriever().scan(load_kb(), collection, doc_id)
+def search_card(result, query):
 
-    risk_results = st.session_state[scan_key]
+    strong = result["relevance"] >= STRONG_MATCH
 
-    found = sorted((r for r in risk_results if r.present), key=lambda r: -r.top_score)
-    not_found = [r.name for r in risk_results if not r.present]
+    return f"""
+<div class="cs-card match">
+  <div class="cs-card-head">
+    <span class="cs-pill{'' if strong else ' quiet'}">{'Strong match' if strong else 'Related'}</span>
+    <span class="cs-title">{escape(result['metadata']['heading'])}</span>
+    <span class="cs-where">{location(result['metadata'])}</span>
+  </div>
+  <div class="cs-body"><p>{highlight(result['text'], query)}</p></div>
+</div>"""
 
-    # The LLM step needs GROQ_API_KEY; without it the app still shows where each risk is
-    try:
-        llm = load_llm()
-    except LLMError as error:
-        llm = None
-        st.info(f"AI analysis is off: {error}")
+
+# ---------------------------------------
+# Page
+# ---------------------------------------
+
+st.set_page_config(page_title="ContractScan", page_icon="📄", layout="centered")
+st.html(f"<style>{CSS}</style>")
+
+st.html(
+    '<div class="cs-brand"><div class="cs-logo"></div><div class="cs-name">ContractScan</div></div>'
+    '<p class="cs-tagline">Find the clauses that put you at risk before you sign.</p>'
+)
+
+uploaded_file = st.file_uploader("Upload a contract (PDF)", type=["pdf"])
+
+if uploaded_file is None and not st.session_state.get("use_sample"):
+    if st.button("Try a sample contract"):
+        st.session_state["use_sample"] = True
+        st.rerun()
+
+    st.html(
+        '<div class="cs-features">'
+        '<div class="cs-feature"><b>15 risk checks</b><span>Liability caps, IP ownership, non-competes, '
+        'auto-renewal and more, matched to the exact clause.</span></div>'
+        '<div class="cs-feature"><b>Judged for your side</b><span>Pick the party you represent and every '
+        'risk is rated high, medium or low for you.</span></div>'
+        '<div class="cs-feature"><b>Every quote checked</b><span>Quotes are verified against the contract '
+        'text, and each risk comes with fairer wording.</span></div>'
+        "</div>"
+    )
+    st.html('<p class="cs-footer">ContractScan highlights risks to discuss; it is not legal advice.</p>')
+    st.stop()
+
+if uploaded_file is not None:
+    st.session_state["use_sample"] = False
+    pdf_bytes, file_name = uploaded_file.getvalue(), uploaded_file.name
+else:
+    pdf_bytes, file_name = SAMPLE_PDF.read_bytes(), "Sample services agreement"
+
+# Same file -> same doc_id, so chunk IDs never collide across contracts
+doc_id = hashlib.sha256(pdf_bytes).hexdigest()[:16]
+
+with st.spinner("Reading the contract..."):
+    clauses = read_contract(doc_id, pdf_bytes)
+
+if not clauses:
+    st.error("No text found in this PDF. Scanned PDFs are not supported yet.")
+    st.stop()
+
+collection = load_vectordb().get_collection(COLLECTION_NAME)
+
+# Every click reruns this script, so the scan is kept per contract for the session
+scan_key = f"scan_{doc_id}"
+
+if scan_key not in st.session_state:
+    with st.spinner("Checking 15 risk categories..."):
+        st.session_state[scan_key] = load_retriever().scan(load_kb(), collection, doc_id)
+
+risk_results = st.session_state[scan_key]
+found = sorted((r for r in risk_results if r.present), key=lambda r: -r.top_score)
+not_found = [r.name for r in risk_results if not r.present]
+
+# The AI step needs GROQ_API_KEY; without it the app still shows where each risk is
+try:
+    llm = load_llm()
+except LLMError:
+    llm = None
+
+parties = []
+if llm:
+    with st.spinner("Finding the parties..."):
+        parties = load_parties(doc_id, preamble_text(clauses))
+
+pages = max(c["page"] for c in clauses)
+party_names = " · ".join(escape(name) for name, _ in parties) or "Not identified"
+
+st.html(
+    '<div class="cs-overview">'
+    f"<div><small>Contract</small><span>{escape(file_name)}</span></div>"
+    f"<div><small>Pages</small><span>{pages}</span></div>"
+    f"<div><small>Parties</small><span>{party_names}</span></div>"
+    "</div>"
+)
+
+risk_tab, search_tab = st.tabs(["Risk review", "Search the contract"])
+
+with risk_tab:
 
     findings = None
 
-    if llm and found:
-        with st.spinner("Finding the parties..."):
-            parties = load_parties(doc_id, preamble_text(clauses))
+    if llm is None:
+        st.info("AI analysis is off (no GROQ_API_KEY), so risks are listed without a rating.")
 
-        options = [f"{role} ({name})" for name, role in parties] + ["Neutral (rate how one-sided each clause is)"]
-        choice = st.radio("Which party are you?", options, horizontal=True)
-        party = parties[options.index(choice)][1] if options.index(choice) < len(parties) else NEUTRAL
+    elif found:
+        options = [f"{role} ({name})" for name, role in parties] + ["Neutral"]
+        choice = st.segmented_control("Review the contract as", options, default=options[0])
+
+        # Deselecting the active option returns None; treat it as the default
+        index = options.index(choice) if choice else 0
+        party = parties[index][1] if index < len(parties) else NEUTRAL
 
         path = cache_path(doc_id, party, llm.model)
         findings = load_cached(path)
@@ -255,48 +326,43 @@ if uploaded_file:
 
     if findings is None:
         st.subheader(f"{len(found)} risk{'s' if len(found) != 1 else ''} found", anchor=False)
-        show_locations(found)
+
+        if llm and found:
+            st.caption("Press Analyse risks to see how serious each one is for your side, with fairer wording.")
+
+        st.html("".join(location_card(r) for r in found))
     else:
-        # not_applicable: the retriever matched a clause the LLM says is about something else
+        # not_applicable: the retriever matched a clause the AI says is about something else
         applicable = [f for f in findings if f.risk_level != "not_applicable"]
         not_found += [f.name for f in findings if f.risk_level == "not_applicable"]
+
         st.subheader(f"{len(applicable)} risk{'s' if len(applicable) != 1 else ''} found", anchor=False)
-        show_findings(applicable)
+        st.html("".join(risk_card(f) for f in applicable))
 
-    # A missing clause can itself be a risk (no liability cap means unlimited liability)
     if not_found:
-        st.caption("Not found in this contract: " + ", ".join(not_found))
+        st.html(absent_block(not_found))
 
-    # Query
-    st.header("Search this contract")
-    query = st.text_input("Query", value="supplier liability for indirect damages")
+with search_tab:
 
-    if query:
-        query_embedding = embedder.embed_query(query)
-        results = vectordb.search(collection, query_embedding, top_k=3, doc_id=doc_id)
+    st.caption("Ask a question in plain English and get the clauses that answer it.")
 
-        for result in results:
-            metadata = result["metadata"]
-            clause = metadata["sub_clause_number"] or metadata["clause_number"]
+    picked = st.pills("Try", EXAMPLE_QUESTIONS, key="example_question", label_visibility="collapsed")
+    query = st.text_input(
+        "Search the contract",
+        value=picked or "",
+        placeholder="e.g. Can the supplier subcontract the work?",
+        label_visibility="collapsed",
+    )
 
-            st.markdown(
-                f"**{metadata['heading']}** · clause {clause or '-'} · "
-                f"page {metadata['page']} · score {result['score']:.2f}"
-            )
-            st.write(result["text"])
-            st.divider()
+    if query.strip():
+        with st.spinner("Searching..."):
+            results = search(doc_id, query.strip())
 
-    with st.expander(f"All chunks ({len(chunks)})"):
-        for chunk in chunks:
-            st.subheader(f"{chunk['heading']}")
+        matches = [r for r in results if r["relevance"] >= RELATED_MATCH]
 
-            st.write(f"**Chunk ID:** {chunk['chunk_id']}")
-            st.write(f"**Clause Number:** {chunk['sub_clause_number'] or chunk['clause_number']}")
-            st.write(f"**Clause Type:** {chunk['clause_type']}")
-            st.write(f"**Page:** {chunk['page']}")
-            st.write(f"**Tokens:** {chunk['tokens']}")
+        if matches:
+            st.html("".join(search_card(r, query) for r in matches))
+        else:
+            st.info("No clause clearly answers that. Try different words, or a narrower question.")
 
-            st.write("**Text:**")
-            st.write(chunk["text"])
-
-            st.divider()
+st.html('<p class="cs-footer">ContractScan highlights risks to discuss; it is not legal advice.</p>')

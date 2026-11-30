@@ -1,0 +1,11 @@
+[client]
+# Hides the "Deploy" button and developer menu
+toolbarMode = "minimal"
+
+# Navy, so buttons don't read as "high risk" red. Set per theme: a plain
+# [theme] section would lock the app to light mode.
+[theme.light]
+primaryColor = "#2b59c3"
+
+[theme.dark]
+primaryColor = "#6b8fe8"

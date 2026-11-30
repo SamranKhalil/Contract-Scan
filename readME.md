@@ -1,6 +1,6 @@
 # ContractScan
 
-Upload a contract PDF and ContractScan finds the clauses that fall under 15 common risk categories (liability caps, non-competes, IP assignment...), or reports that a category is absent. The next step is an LLM that judges whether each found clause is actually one-sided and cites the exact contract text.
+Upload a contract PDF, say which party you are, and ContractScan tells you which clauses are risky for you and why. It finds the clauses that fall under 15 common risk categories (liability caps, non-competes, IP assignment...), then an LLM rates each one high / medium / low for your side, quotes the exact words that matter (checked against the contract) and suggests fairer wording.
 
 ## How to run
 
@@ -15,6 +15,14 @@ streamlit run main.py
 ```
 
 The first run downloads the embedding model (all-MiniLM-L6-v2), so it needs internet.
+
+The AI analysis uses [Groq](https://console.groq.com) (free tier). Create an API key and put it in a `.env` file in the project root (git-ignored):
+
+```
+GROQ_API_KEY=your-key
+```
+
+Without a key the app still shows where each risk is, just without the analysis.
 
 ## Pipeline so far
 
@@ -116,12 +124,32 @@ What the numbers show:
 - Weakest categories: Exclusivity (Hit@3 55%, F1 35%), Change Of Control and Uncapped Liability. Strongest: Governing Law, Anti-Assignment and Insurance (F1 86–94%).
 - The per-category thresholds are tuned on about 49 contracts each, so treat them as rough; the test-half numbers above show how well they transfer.
 
+## AI risk analysis
+
+`src/analyzer.py` sends every risk the retriever found to an LLM (`openai/gpt-oss-120b` on Groq, via `src/llm.py`), judged for the party the user picks:
+
+1. **Parties:** the model reads the preamble and lists the parties and their roles ("NovaTech Solutions Ltd, Supplier"). The user picks theirs, or "Neutral".
+2. **Judgment:** one request per contract holds every found category, its knowledge base guidance (`why_risky`, `red_flags`, `balanced_version`) and its 1-2 clauses. For each category the model returns a risk level (high / medium / low / not_applicable), which party the clause favours, a quote, a short explanation and fairer wording.
+3. **Structured output:** the reply must match a JSON schema generated from Pydantic models (Groq strict mode), and is validated again with Pydantic.
+4. **Quote check:** every quote is checked against the clause text (ignoring case, curly quotes, odd spaces and hyphens; a quote shortened with "..." must have every piece in the clause, in order). Missing assessments and quotes that fail are asked again once; a quote that still fails is dropped and the finding marked unverified, so the app never shows contract text the contract doesn't contain.
+5. **not_applicable** lets the model reject a clause the retriever matched by mistake; the app moves that category to "not found".
+
+`src/llm.py` is the only Groq-specific code, so changing provider or model touches one file. Requests stay under the free tier's 8,000 tokens per minute (a long contract is split into several requests), the SDK waits and retries on rate limits, and results are cached in `data/cache/analysis/` per contract, party and model, so reopening a contract costs nothing.
+
+```
+python scripts/try_analysis.py test_contract_contractscan.pdf --party Client
+```
+
+On the test contract (which favours the Supplier), judged for the Client: liability cap, uncapped indemnity, IP ownership, one-way assignment and the perpetual licence over client data come out **high**; termination for convenience and governing law come out **low**. Judged for the Supplier, the same clauses come out low. Analysis takes 3-8 seconds.
+
+Known limits: the quote check proves quotes are real, not that the explanation is right. In one early run the model wrote "the lesser of" where the clause says "the greater of". Measuring how often that happens is the next step.
+
 ## Roadmap
 
 - [x] Parsing, chunking, embedding, vector search
 - [x] Test on CUAD (text and PDF); build a labelled test set
 - [x] Risk knowledge base (15 CUAD categories)
 - [x] Per-category retrieval + cross-encoder reranking, evaluated on CUAD
-- [ ] LLM analysis with JSON schema, Pydantic validation and quote checking
-- [ ] Evaluation: retrieval hit rate, citation validity
+- [x] LLM analysis (Groq) with JSON schema, Pydantic validation and quote checking
+- [ ] Evaluation: does the LLM filter improve detection on CUAD, quote validity, explanation accuracy
 - [ ] FastAPI + Docker + deployment

@@ -71,6 +71,6 @@ class Embedder:
         Embeds a single search query.
         """
 
-        embedding = self.model.encode(query, normalize_embeddings=True)
+        embedding = self.model.encode(query, show_progress_bar=False, normalize_embeddings=True)
 
         return embedding.tolist()

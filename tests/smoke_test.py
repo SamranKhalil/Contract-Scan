@@ -15,7 +15,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from src.analyzer import (  # noqa: E402
+    Assessment,
+    AssessmentList,
+    PartyList,
+    analyse,
+    batches,
+    cache_path,
+    load_cached,
+    quote_in_text,
+    save_cached,
+)
 from src.chunker import create_chunks, infer_clause_type, split_sentences  # noqa: E402
+from src.llm import strict_schema  # noqa: E402
 from src.embedder import Embedder  # noqa: E402
 from src.parser import (  # noqa: E402
     heading_number,
@@ -95,6 +107,30 @@ check("'Schedule shall ...' is not a heading", heading_number("Schedule shall co
 check("'Schedule A' is a heading", heading_number("Schedule A Fees") == "Schedule A")
 check("title line recognised", looks_like_title("Parties to this Joint Venture Contract"))
 check("definition line is not a title", not looks_like_title('"Affiliate" Means, In Relation To Party A'))
+
+# ---------------------------------------
+# Quote check and LLM schema (no network)
+# ---------------------------------------
+
+CLAUSE = "6.2 The Supplier's total liability shall not exceed the greater of (a) the fees paid in one month, or (b) GBP 500."
+
+check("exact quote accepted", quote_in_text("total liability shall not exceed", CLAUSE))
+check(
+    "curly quotes, odd spaces and hyphens accepted",
+    quote_in_text("Supplier’s total liability", CLAUSE) and quote_in_text("one‑month", "one-month"),
+)
+check("quote shortened with ... accepted", quote_in_text("total liability shall not exceed ... or (b) GBP 500", CLAUSE))
+check("pieces out of order rejected", not quote_in_text("or (b) GBP 500 ... total liability shall not exceed", CLAUSE))
+check("invented quote rejected", not quote_in_text("liability is unlimited", CLAUSE))
+check("empty quote rejected", not quote_in_text("  ", CLAUSE))
+
+schema = json.dumps(strict_schema(AssessmentList))
+check("strict schema has no $ref", "$ref" not in schema and "$defs" not in schema)
+check(
+    "strict schema: nested objects closed and fully required",
+    strict_schema(AssessmentList)["properties"]["assessments"]["items"]["additionalProperties"] is False
+    and set(strict_schema(AssessmentList)["properties"]["assessments"]["items"]["required"]) == set(Assessment.model_fields),
+)
 
 # ---------------------------------------
 # Parser on the test contract
@@ -203,7 +239,80 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         result = retriever.retrieve(by_id[category_id], collection, doc_id)
         check(f"{category_id}: not present", not result.present, round(result.top_score, 2))
 
-    check("at most `keep` clauses returned", all(len(r.clauses) <= 2 for r in retriever.scan(categories, collection, doc_id)))
+    scan = retriever.scan(categories, collection, doc_id)
+    check("at most `keep` clauses returned", all(len(r.clauses) <= 2 for r in scan))
+
+    # ---------------------------------------
+    # LLM analysis with a fake LLM (no network)
+    # ---------------------------------------
+
+    class FakeLLM:
+        """
+        Answers like the real model, with planted mistakes: an invented quote
+        for governing law that is fixed when asked again, one for IP that is
+        never fixed, and change of control marked not applicable.
+        """
+
+        def __init__(self):
+            self.calls = 0
+
+        def complete_json(self, messages, model_class, name):
+
+            self.calls += 1
+            prompt = messages[-1]["content"]
+
+            if model_class is PartyList:
+                return {"parties": [{"name": "NovaTech Solutions Ltd", "role": "Supplier"}]}
+
+            retry = prompt.startswith("Your previous answer had problems")
+            assessments = []
+
+            for category_id, chunk_id, text in re.findall(r"## Category (\w+):.*?\n\[(\w+)\] clause [^:]*: ([^\n]+)", prompt, re.S):
+
+                quote = " ".join(text.split()[2:10])
+
+                if category_id == "ip_ownership_assignment" or (category_id == "governing_law" and not retry):
+                    quote = "the Client owns everything forever"
+
+                assessments.append(
+                    {
+                        "category_id": category_id,
+                        "chunk_id": chunk_id,
+                        "risk_level": "not_applicable" if category_id == "change_of_control" else "high",
+                        "favours": "Supplier",
+                        "quote": quote,
+                        "explanation": "test",
+                        "suggested_rewrite": "test",
+                    }
+                )
+
+            return {"assessments": assessments}
+
+    fake = FakeLLM()
+    findings = {f.category_id: f for f in analyse(fake, scan, categories, "Client")}
+    found_ids = {r.category_id for r in scan if r.present}
+
+    check("every found category assessed", set(findings) == found_ids, sorted(found_ids - set(findings)))
+    check("one request plus one retry", fake.calls == 2, fake.calls)
+    check("correct quote verified", findings["cap_on_liability"].quote_verified)
+    check("bad quote fixed on retry", findings["governing_law"].quote_verified)
+    check(
+        "quote still invented after retry is dropped",
+        not findings["ip_ownership_assignment"].quote_verified and findings["ip_ownership_assignment"].quote == "",
+    )
+    check("not_applicable kept for the app to filter", findings["change_of_control"].risk_level == "not_applicable")
+    check(
+        "findings sorted by risk",
+        [f.risk_level for f in findings.values()] == sorted((f.risk_level for f in findings.values()), key=["high", "medium", "low", "not_applicable"].index),
+    )
+
+    items = [(by_id[r.category_id], r.clauses) for r in scan if r.present]
+    check("small token budget splits the request", len(list(batches(items, max_tokens=300))) > 1)
+
+    path = cache_path(doc_id, "Client", "fake-model", cache_dir=tmp)
+    save_cached(path, list(findings.values()))
+    check("analysis cache round trip", load_cached(path) == list(findings.values()))
+    check("cache key depends on party", path != cache_path(doc_id, "Supplier", "fake-model", cache_dir=tmp))
 
     # Release Chroma's file handles before the temp folder is removed (Windows)
     del collection, vectordb

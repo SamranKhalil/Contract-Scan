@@ -6,6 +6,7 @@ venv/
 
 # CUAD dataset (download separately; data/eval/labels.json is committed)
 data/CUAD/
+data/eval
 
 # Local vector databases
 chroma_db/
@@ -15,3 +16,9 @@ chroma_db/
 
 # Secrets
 .env
+
+# Cached LLM analyses (one JSON per contract, party and model)
+data/cache/
+
+# Run logs
+*.log
